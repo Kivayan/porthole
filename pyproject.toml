@@ -1,0 +1,19 @@
+[project]
+name = "porthole"
+version = "0.1.0"
+description = "Read-only TUI file browser with git diff preview"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "textual>=0.80.0",
+]
+
+[project.scripts]
+porthole = "porthole.app:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+package = true
