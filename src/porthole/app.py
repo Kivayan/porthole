@@ -96,6 +96,13 @@ class PreviewPane(RichLog):
 
 class PortholeApp(App):
     CSS = """
+    Label#header {
+        height: 1;
+        dock: top;
+        padding: 0 1;
+        background: $panel;
+        color: $text;
+    }
     Horizontal {
         height: 100%;
         width: 100%;
@@ -161,6 +168,7 @@ class PortholeApp(App):
         self.status_map: dict[str, tuple[str, str]] = {}
         self.current_preview_path: Optional[str] = None
         self.gitignored_paths: set[str] = set()
+        self._changes_count: int = 0
 
     def on_mount(self) -> None:
         if not is_inside_git_repo(self.cwd):
@@ -175,9 +183,10 @@ class PortholeApp(App):
         self.query_one("#preview", PreviewPane).border_title = "Preview"
 
         self.refresh_data()
-        self.update_footer()
+        self.update_chrome()
 
     def compose(self) -> ComposeResult:
+        yield Label("", id="header")
         with Horizontal():
             with Vertical(id="left"):
                 yield FileTreePane("Files", id="file_tree")
@@ -189,6 +198,7 @@ class PortholeApp(App):
     def refresh_data(self) -> None:
         self.status_map = parse_git_status(self.cwd)
         self.gitignored_paths = get_ignored_paths(self.cwd)
+        self._changes_count = len(self.status_map)
 
         file_tree = self.query_one("#file_tree", FileTreePane)
         ignored = self.gitignored_paths if self.hide_gitignored else None
@@ -208,6 +218,8 @@ class PortholeApp(App):
         self.query_one("#preview", PreviewPane).write(
             "Press 'r' to refresh. Use Tab to navigate panes."
         )
+
+        self.update_chrome()
 
     def action_refresh(self) -> None:
         self.refresh_data()
@@ -264,14 +276,48 @@ class PortholeApp(App):
     def update_preview(self, content: PreviewContent) -> None:
         self.query_one("#preview", PreviewPane).set_content(content)
 
-    def update_footer(self) -> None:
-        ignore_status = "ON" if self.hide_gitignored else "OFF"
-        footer_text = f"[bold]q[/]uit  [bold]r[/]efresh  [bold]h[/]ide ignored [{ignore_status}]  [bold]tab[/] cycle"
+        # Update preview subtitle with current file, if any
+        preview = self.query_one("#preview", PreviewPane)
+        if self.current_preview_path:
+            try:
+                rel = os.path.relpath(self.current_preview_path, self.cwd)
+            except Exception:
+                rel = self.current_preview_path
+            preview.border_subtitle = rel
+        else:
+            preview.border_subtitle = ""
+
+        self.update_chrome()
+
+    def update_chrome(self) -> None:
+        hide_label = "HIDE" if self.hide_gitignored else "SHOW"
+        hide_color = "black on green" if self.hide_gitignored else "black on grey30"
+        hide_pill = f"[{hide_color}] {hide_label} IGNORED [/]"
+
+        repo_name = os.path.basename(self.cwd.rstrip(os.sep)) or self.cwd
+        ignored_count = len(self.gitignored_paths)
+        header_text = (
+            f"[bold]Porthole[/]  [dim]{repo_name}[/]  "
+            f"changes: [yellow]{self._changes_count}[/]  "
+            f"ignored: [cyan]{ignored_count}[/]  "
+            f"{hide_pill}"
+        )
+        self.query_one("#header", Label).update(header_text)
+
+        footer_text = (
+            f"[bold]q[/] quit  [bold]r[/] refresh  [bold]h[/] toggle  "
+            f"{hide_pill}  [bold]tab[/] cycle"
+        )
         self.query_one("#footer", Label).update(footer_text)
+
+        file_tree = self.query_one("#file_tree", FileTreePane)
+        file_tree.border_subtitle = "ignored hidden" if self.hide_gitignored else "ignored shown"
+
+        git_status = self.query_one("#git_status", GitStatusPane)
+        git_status.border_subtitle = f"{self._changes_count} items"
 
     def action_toggle_gitignore(self) -> None:
         self.hide_gitignored = not self.hide_gitignored
-        self.update_footer()
         self.refresh_data()
 
 
@@ -282,6 +328,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-# Test change
-# changed
-# test change
