@@ -94,8 +94,26 @@ def _populate_dir_node(
 
         if gitignored_paths is not None:
             rel_path = os.path.relpath(full_path, root_path).replace("\\", "/")
-            if _is_gitignored(rel_path, gitignored_paths, root_path):
+
+            # Match ignored directories even when git reports only their contents.
+            # Git can report only ignored children (e.g. ".ruff_cache/CACHEDIR.TAG")
+            # without also listing the parent directory (".ruff_cache/").
+            rel_key = (rel_path.rstrip("/") + "/") if is_dir else rel_path
+            if _is_gitignored(rel_key, gitignored_paths, root_path):
                 continue
+
+            if is_dir:
+                # If any ignored path sits under this directory, hide the directory.
+                dir_prefix = rel_key
+                for ignored in gitignored_paths:
+                    if ignored.startswith(dir_prefix):
+                        rel_key = dir_prefix
+                        break
+                else:
+                    dir_prefix = ""
+
+                if dir_prefix:
+                    continue
 
         (dirs if is_dir else files).append(entry)
 

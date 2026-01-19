@@ -62,6 +62,7 @@ It may only execute read-only Git commands (e.g., `git status`, `git diff`, `git
   - Preview via a scrollable, focusable widget (e.g., `RichLog`) to display long diffs/text
 - **Git integration:** Git CLI via `subprocess` (no git-python dependency)
 - **Packaging:** `uv` (project defined in `pyproject.toml`)
+- Running Python commands via `uv run ****`, never plain python
 
 ---
 

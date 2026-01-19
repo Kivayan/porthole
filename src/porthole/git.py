@@ -127,6 +127,19 @@ def get_ignored_paths(cwd: str) -> Set[str]:
         if not path:
             continue
 
-        ignored.add(path.replace("\\", "/"))
+        path = path.replace("\\", "/")
+
+        # `git status --ignored=matching` reports ignored directories without
+        # a trailing slash. Normalize to "dir/" so the UI can treat ignored
+        # directories as prefix matches.
+        if path and not path.endswith("/"):
+            abs_path = os.path.join(cwd, path)
+            try:
+                if os.path.isdir(abs_path):
+                    path = path + "/"
+            except OSError:
+                pass
+
+        ignored.add(path)
 
     return ignored

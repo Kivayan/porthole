@@ -7,6 +7,7 @@ from textual.widgets import Tree, ListView, ListItem, Label, RichLog
 from textual.reactive import var
 from textual import work
 
+from rich.syntax import Syntax
 from rich.text import Text
 
 from .git import (
@@ -93,7 +94,9 @@ class PreviewPane(RichLog):
     def set_content(self, content: PreviewContent) -> None:
         self.clear()
         if content.is_ansi:
-            self.write(Text.from_ansi(content.content))
+            self.write(Text.from_ansi(str(content.content)))
+        elif getattr(content, "is_rich", False) and isinstance(content.content, Syntax):
+            self.write(content.content)
         else:
             self.write(content.content)
 

@@ -2,6 +2,8 @@ import os
 from collections import OrderedDict
 from typing import Tuple
 
+from rich.syntax import Syntax
+
 from .git import (
     MAX_DIFF_BYTES,
     MAX_FILE_BYTES,
@@ -38,13 +40,15 @@ _preview_cache = _PreviewCache()
 class PreviewContent:
     def __init__(
         self,
-        content: str,
+        content: object,
         is_ansi: bool = False,
         error: bool = False,
+        is_rich: bool = False,
     ):
         self.content = content
         self.is_ansi = is_ansi
         self.error = error
+        self.is_rich = is_rich
 
 
 def check_file_size(path: str) -> Tuple[bool, str]:
@@ -71,6 +75,17 @@ def read_file_content(path: str) -> str:
             return f.read()
     except Exception:
         return "Error: Could not read file"
+
+
+def render_syntax_highlight(path: str, code: str) -> "Syntax | None":
+    ext = os.path.splitext(path)[1].lstrip(".").lower()
+    if not ext:
+        return None
+
+    try:
+        return Syntax(code, ext, theme="monokai", line_numbers=False, word_wrap=True)
+    except Exception:
+        return None
 
 
 async def render_preview(
@@ -131,7 +146,12 @@ async def render_preview(
         return result
 
     content = read_file_content(path)
-    result = PreviewContent(content, is_ansi=False)
+    syntax = render_syntax_highlight(path, content)
+    if syntax is not None:
+        result = PreviewContent(syntax, is_ansi=False, is_rich=True)
+    else:
+        result = PreviewContent(content, is_ansi=False)
+
     _preview_cache.put(cache_key, result)
     return result
 
