@@ -5,7 +5,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Tree, ListView, ListItem, Label, RichLog
 from textual.reactive import var
-from textual import events, work
+from textual import work
 
 from rich.text import Text
 
@@ -26,7 +26,6 @@ from .preview import (
     render_preview,
     render_directory_message,
     render_loading_message,
-    render_error,
 )
 
 

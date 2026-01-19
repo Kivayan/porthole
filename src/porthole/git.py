@@ -1,8 +1,7 @@
 import asyncio
 import os
 import subprocess
-from typing import Optional, Tuple, Set
-import fnmatch
+from typing import Tuple, Set
 
 
 MAX_FILE_BYTES = 2_000_000
@@ -96,11 +95,6 @@ def get_git_items_from_status(status_map: dict[str, Tuple[str, str]]) -> list[di
     return items
 
 
-def get_git_items(cwd: str) -> list[dict]:
-    # Backwards compat; avoid double status parsing in callers.
-    return get_git_items_from_status(parse_git_status(cwd))
-
-
 def get_ignored_paths(cwd: str) -> Set[str]:
     """Return ignored paths reported by git (relative to repo root).
 
@@ -136,92 +130,3 @@ def get_ignored_paths(cwd: str) -> Set[str]:
         ignored.add(path.replace("\\", "/"))
 
     return ignored
-
-
-def _parse_gitignore_line(line: str) -> Optional[str]:
-    line = line.strip()
-    if not line or line.startswith("#"):
-        return None
-    if line.startswith("!"):
-        return None
-    if line.startswith("\\"):
-        line = line[1:]
-    return line
-
-
-def _load_gitignore_patterns(path: str) -> Set[str]:
-    patterns = set()
-    try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
-            for line in f:
-                pattern = _parse_gitignore_line(line)
-                if pattern:
-                    patterns.add(pattern)
-    except (FileNotFoundError, PermissionError, OSError):
-        pass
-    return patterns
-
-
-def get_gitignore_patterns(cwd: str) -> Set[str]:
-    patterns = set()
-    current = cwd
-
-    while True:
-        gitignore_path = os.path.join(current, ".gitignore")
-        patterns.update(_load_gitignore_patterns(gitignore_path))
-
-        parent = os.path.dirname(current)
-        if parent == current:
-            break
-        current = parent
-
-    return patterns
-
-
-def is_gitignored(path: str, patterns: Set[str], base_path: str) -> bool:
-    rel_path = os.path.relpath(path, base_path)
-    path_parts = rel_path.replace("\\", "/").split("/")
-
-    for pattern in patterns:
-        pattern_normalized = pattern.rstrip("/")
-        if "/" in pattern_normalized:
-            pattern_parts = pattern_normalized.split("/")
-            if pattern_parts[0] == "":
-                if _match_path(pattern_parts[1:], path_parts):
-                    return True
-            else:
-                if _match_path(pattern_parts, path_parts):
-                    return True
-        else:
-            for i in range(len(path_parts)):
-                if fnmatch.fnmatch(path_parts[i], pattern_normalized):
-                    return True
-
-    return False
-
-
-def _match_path(pattern_parts: list[str], path_parts: list[str]) -> bool:
-    pattern_idx = 0
-    path_idx = 0
-
-    while pattern_idx < len(pattern_parts) and path_idx < len(path_parts):
-        pattern = pattern_parts[pattern_idx]
-        path_part = path_parts[path_idx]
-
-        if pattern == "**":
-            if pattern_idx == len(pattern_parts) - 1:
-                return True
-            pattern_idx += 1
-            if pattern_idx >= len(pattern_parts):
-                return True
-            for i in range(path_idx, len(path_parts)):
-                if _match_path(pattern_parts[pattern_idx:], path_parts[i:]):
-                    return True
-            return False
-        elif fnmatch.fnmatch(path_part, pattern):
-            pattern_idx += 1
-            path_idx += 1
-        else:
-            return False
-
-    return pattern_idx >= len(pattern_parts) and path_idx >= len(path_parts)

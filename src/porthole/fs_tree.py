@@ -24,7 +24,7 @@ def _get_status_color(x: str, y: str) -> str:
     return ""
 
 
-def _render_entry_label(entry: str, is_dir: bool, x: str = " ", y: str = " ") -> Text:
+def _render_entry_label(entry: str, x: str = " ", y: str = " ") -> Text:
     """Create a Tree label with optional git status prefix."""
     parts: list[Text] = []
 
@@ -33,8 +33,7 @@ def _render_entry_label(entry: str, is_dir: bool, x: str = " ", y: str = " ") ->
     if color and status.strip():
         parts.append(Text(status + " ", style=color))
 
-    icon = "[D] " if is_dir else "[F] "
-    parts.append(Text(icon + entry))
+    parts.append(Text(entry))
 
     return Text.assemble(*parts)
 
@@ -105,14 +104,14 @@ def _populate_dir_node(
         is_dir = os.path.isdir(full_path)
 
         if is_dir:
-            child = node.add(_render_entry_label(entry, is_dir=True))
+            child = node.add(_render_entry_label(entry))
             child.data = {"path": full_path, "is_dir": True, "loaded": False}
             # Add a placeholder so the expand arrow shows; populated on expand.
             child.add_leaf(Text(""))
         else:
             rel_path = os.path.relpath(full_path, root_path).replace("\\", "/")
             x, y = status_map.get(rel_path, (" ", " "))
-            child = node.add_leaf(_render_entry_label(entry, is_dir=False, x=x, y=y))
+            child = node.add_leaf(_render_entry_label(entry, x=x, y=y))
             child.data = {"path": full_path, "is_dir": False}
 
 

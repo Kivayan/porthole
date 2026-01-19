@@ -1,6 +1,6 @@
 import os
 from collections import OrderedDict
-from typing import Optional, Tuple
+from typing import Tuple
 
 from .git import (
     MAX_DIFF_BYTES,
@@ -70,7 +70,7 @@ def read_file_content(path: str) -> str:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             return f.read()
     except Exception:
-        return f"Error: Could not read file"
+        return "Error: Could not read file"
 
 
 async def render_preview(
