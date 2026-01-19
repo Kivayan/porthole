@@ -12,13 +12,14 @@ from rich.text import Text
 from .git import (
     is_inside_git_repo,
     parse_git_status,
-    get_git_items,
+    get_git_items_from_status,
     get_ignored_paths,
 )
 from .fs_tree import (
     build_file_tree,
     get_node_path,
     get_node_is_dir,
+    populate_node_children,
 )
 from .preview import (
     PreviewContent,
@@ -71,6 +72,10 @@ class FileTreePane(Tree):
     def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
         if isinstance(self.app, PortholeApp):
             self.app.on_tree_node_selected(event.node)
+
+    def on_tree_node_expanded(self, event: Tree.NodeExpanded) -> None:
+        if isinstance(self.app, PortholeApp):
+            self.app.on_tree_node_expanded(event)
 
 
 class GitStatusPane(ListView):
@@ -169,13 +174,12 @@ class PortholeApp(App):
         self.current_preview_path: Optional[str] = None
         self.gitignored_paths: set[str] = set()
         self._changes_count: int = 0
+        self._preview_worker = None
 
     def on_mount(self) -> None:
         if not is_inside_git_repo(self.cwd):
             self.exit(message="Not a git repository. Exiting.")
             return
-
-        self.gitignored_paths = get_ignored_paths(self.cwd)
 
         # Set border titles
         self.query_one("#file_tree", FileTreePane).border_title = "Files"
@@ -197,7 +201,11 @@ class PortholeApp(App):
 
     def refresh_data(self) -> None:
         self.status_map = parse_git_status(self.cwd)
-        self.gitignored_paths = get_ignored_paths(self.cwd)
+        if self.hide_gitignored:
+            self.gitignored_paths = get_ignored_paths(self.cwd)
+        else:
+            # Avoid the expensive ignored scan unless it's needed.
+            self.gitignored_paths = set()
         self._changes_count = len(self.status_map)
 
         file_tree = self.query_one("#file_tree", FileTreePane)
@@ -206,7 +214,7 @@ class PortholeApp(App):
 
         git_list = self.query_one("#git_status", GitStatusPane)
         git_list.clear()
-        items = get_git_items(self.cwd)
+        items = get_git_items_from_status(self.status_map)
         for item in items:
             git_list.append(
                 GitListItem(
@@ -245,6 +253,20 @@ class PortholeApp(App):
         self.current_preview_path = path
         self._schedule_preview(path, force_diff=False)
 
+    def on_tree_node_expanded(self, event_or_node) -> None:
+        from textual.widgets.tree import TreeNode
+
+        node = event_or_node.node if hasattr(event_or_node, "node") else event_or_node
+        if not isinstance(node, TreeNode):
+            return
+
+        populate_node_children(
+            node,
+            self.cwd,
+            self.status_map,
+            self.gitignored_paths if self.hide_gitignored else None,
+        )
+
     def on_git_list_selected(self, item: Optional[ListItem]) -> None:
         if item is None:
             return
@@ -266,12 +288,17 @@ class PortholeApp(App):
             self.update_preview(result)
 
     def _schedule_preview(self, path: str, force_diff: bool) -> None:
-        self.workers.cancel_all()
+        # Cancel only the previous preview worker to avoid global churn.
+        if hasattr(self, "_preview_worker") and self._preview_worker is not None:
+            try:
+                self._preview_worker.cancel()
+            except Exception:
+                pass
 
         preview = self.query_one("#preview", PreviewPane)
         preview.set_content(render_loading_message())
 
-        _ = self._load_preview_worker(path, force_diff)
+        self._preview_worker = self._load_preview_worker(path, force_diff)
 
     def update_preview(self, content: PreviewContent) -> None:
         self.query_one("#preview", PreviewPane).set_content(content)
@@ -295,7 +322,7 @@ class PortholeApp(App):
         hide_pill = f"[{hide_color}] {hide_label} IGNORED [/]"
 
         repo_name = os.path.basename(self.cwd.rstrip(os.sep)) or self.cwd
-        ignored_count = len(self.gitignored_paths)
+        ignored_count = len(self.gitignored_paths) if self.hide_gitignored else 0
         header_text = (
             f"[bold]Porthole[/]  [dim]{repo_name}[/]  "
             f"changes: [yellow]{self._changes_count}[/]  "

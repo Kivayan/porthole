@@ -35,20 +35,34 @@ def is_inside_git_repo(cwd: str) -> bool:
 
 
 def parse_git_status(cwd: str) -> dict[str, Tuple[str, str]]:
-    status_map = {}
-    success, output = run_git_command(cwd, "status", "--porcelain=v1")
+    """Parse `git status --porcelain=v1 -z` into a map.
 
-    if not success:
+    Keys are normalized to use `/`.
+    """
+
+    status_map: dict[str, Tuple[str, str]] = {}
+    success, output = run_git_command(cwd, "status", "--porcelain=v1", "-z")
+
+    if not success or not output:
         return status_map
 
-    for line in output.split("\n"):
-        if not line:
+    for record in output.split("\0"):
+        if not record:
+            continue
+        if len(record) < 3:
             continue
 
-        x = line[0] if len(line) > 0 else " "
-        y = line[1] if len(line) > 1 else " "
-        path = line[3:] if len(line) > 3 else ""
+        x = record[0]
+        y = record[1]
+        payload = record[3:]
+        if not payload:
+            continue
 
+        # Renames copy format is: "old -> new".
+        if " -> " in payload:
+            payload = payload.split(" -> ")[-1]
+
+        path = payload.strip().replace("\\", "/")
         if path:
             status_map[path] = (x, y)
 
@@ -72,19 +86,19 @@ def get_file_size(path: str) -> int:
         return 0
 
 
-def get_git_items(cwd: str) -> list[dict]:
-    status_map = parse_git_status(cwd)
-    items = []
+def get_git_items_from_status(status_map: dict[str, Tuple[str, str]]) -> list[dict]:
+    items: list[dict] = []
 
     for path, (x, y) in sorted(status_map.items()):
-        # Skip directories, only show individual files
-        full_path = os.path.join(cwd, path)
-        if os.path.isdir(full_path):
-            continue
-
+        # Git porcelain reports paths; treating them as files is sufficient.
         items.append({"path": path, "x": x, "y": y})
 
     return items
+
+
+def get_git_items(cwd: str) -> list[dict]:
+    # Backwards compat; avoid double status parsing in callers.
+    return get_git_items_from_status(parse_git_status(cwd))
 
 
 def get_ignored_paths(cwd: str) -> Set[str]:

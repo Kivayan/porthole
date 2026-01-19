@@ -1,4 +1,5 @@
 import os
+from collections import OrderedDict
 from typing import Optional, Tuple
 
 from .git import (
@@ -7,6 +8,31 @@ from .git import (
     get_diff,
     get_file_size,
 )
+
+
+_CACHE_MAX_ITEMS = 64
+
+
+class _PreviewCache:
+    def __init__(self, max_items: int = _CACHE_MAX_ITEMS):
+        self.max_items = max_items
+        self._items: "OrderedDict[tuple, PreviewContent]" = OrderedDict()
+
+    def get(self, key: tuple) -> "PreviewContent | None":
+        value = self._items.get(key)
+        if value is None:
+            return None
+        self._items.move_to_end(key)
+        return value
+
+    def put(self, key: tuple, value: "PreviewContent") -> None:
+        self._items[key] = value
+        self._items.move_to_end(key)
+        while len(self._items) > self.max_items:
+            self._items.popitem(last=False)
+
+
+_preview_cache = _PreviewCache()
 
 
 class PreviewContent:
@@ -53,7 +79,7 @@ async def render_preview(
     status_map: dict[str, tuple[str, str]],
     force_diff: bool = False,
 ) -> PreviewContent:
-    rel_path = os.path.relpath(path, cwd)
+    rel_path = os.path.relpath(path, cwd).replace("\\", "/")
 
     if os.path.isdir(path):
         return PreviewContent(f"Directory: {path}")
@@ -64,29 +90,50 @@ async def render_preview(
     # Untracked files (??) show raw content, not diff
     is_untracked = x == "?" and y == "?"
 
+    diff_mode: str | None = None
+    cached = False
     if (force_diff and not is_untracked) or (is_changed and not is_untracked):
         if y != " " and y != "?":
-            success, output = await get_diff(cwd, rel_path, cached=False)
+            diff_mode = "unstaged"
+            cached = False
         elif x != " " and x != "?":
-            success, output = await get_diff(cwd, rel_path, cached=True)
+            diff_mode = "staged"
+            cached = True
         else:
-            success, output = False, "No changes to show"
+            diff_mode = "none"
 
+    cache_key = (rel_path, diff_mode, f"{x}{y}")
+    cached_value = _preview_cache.get(cache_key)
+    if cached_value is not None:
+        return cached_value
+
+    if diff_mode and diff_mode != "none":
+        success, output = await get_diff(cwd, rel_path, cached=cached)
         if not success:
-            return PreviewContent(f"Error: {output}", error=True)
+            result = PreviewContent(f"Error: {output}", error=True)
+            _preview_cache.put(cache_key, result)
+            return result
 
         ok, error_msg = check_diff_size(output)
         if not ok and error_msg:
-            return PreviewContent(error_msg, error=True)
+            result = PreviewContent(error_msg, error=True)
+            _preview_cache.put(cache_key, result)
+            return result
 
-        return PreviewContent(output, is_ansi=True)
-    else:
-        ok, error_msg = check_file_size(path)
-        if not ok and error_msg:
-            return PreviewContent(error_msg, error=True)
+        result = PreviewContent(output, is_ansi=True)
+        _preview_cache.put(cache_key, result)
+        return result
 
-        content = read_file_content(path)
-        return PreviewContent(content, is_ansi=False)
+    ok, error_msg = check_file_size(path)
+    if not ok and error_msg:
+        result = PreviewContent(error_msg, error=True)
+        _preview_cache.put(cache_key, result)
+        return result
+
+    content = read_file_content(path)
+    result = PreviewContent(content, is_ansi=False)
+    _preview_cache.put(cache_key, result)
+    return result
 
 
 def render_directory_message(path: str) -> PreviewContent:
